@@ -1,0 +1,34 @@
+:root { color-scheme: dark; }
+.topnav a[aria-current="page"] { background: #26343a; color: var(--accent); }
+.topbar .me b { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.v5-notice { padding: 12px 14px; background: #402c34; color: #ffd0d3; border-radius: 12px; }
+.v5-global-notice { margin: 16px 28px 0; }
+.v5-plan text { pointer-events: none; }
+.v5-plan .v5-place-unavailable { cursor: not-allowed; }
+.v5-plan .v5-place-unavailable .sub { fill: #bcbcc8; }
+.v5-place-list { margin-top: 12px; }
+.v5-place-list .chips { margin-top: 12px; }
+.pk-cell small { overflow-wrap: anywhere; }
+.pk-step .pk-hint { margin-top: 10px; }
+.pk-ctl button:disabled { opacity: .42; cursor: not-allowed; }
+.v5-dialog { width: min(440px, calc(100% - 32px)); max-width: none; padding: 0; color: var(--text); background: transparent; border: 0; }
+.v5-dialog::backdrop { background: rgb(8 8 10 / 60%); backdrop-filter: blur(6px); }
+.v5-dialog .modal { width: 100%; }
+@media (min-width: 701px) and (max-width: 1400px) {
+  .pk-cells { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-width: 1180px) { .pk-sum { position: static; } }
+@media (max-width: 700px) {
+  .app2 .stage { padding: 12px 12px 30px; }
+  .sheet { min-height: 0; padding: 20px 16px 30px; }
+  .phead { gap: 12px; }
+  .phead h1 { overflow-wrap: anywhere; }
+  .authCard, .receipt { padding: 24px 18px; }
+  .phead .ico.big { width: 48px; height: 48px; border-radius: 14px; }
+  .pk-step { padding: 14px; }
+  .pk-step header small { margin-left: 0; }
+  .pk-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pk-cell b { font-size: 14px; }
+  .pk-cell small { font-size: 9px; }
+  .v5-dialog .modal { padding: 20px; }
+}

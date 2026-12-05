@@ -1,0 +1,18 @@
+.account-stage { min-height: calc(100vh - 72px); }
+.account-sheet { max-width: 1180px; margin: 0 auto; }
+.auth-switch { max-width: 460px; margin: 14px auto 0; }
+.auth-switch a { color: var(--accent, #3fd0c9); font-weight: 600; }
+.account-help, .account-email { color: var(--mute, #9a9aa6); font-size: 13px; line-height: 1.45; margin: 0; }
+.account-error { background: rgba(227, 109, 106, .16); border-radius: 12px; color: #ffd1cf; margin: 0; padding: 12px 14px; }
+.account-success { background: rgba(61, 203, 122, .16); border-radius: 12px; color: var(--green, #3dcb7a); margin: 0; padding: 12px 14px; }
+.account-loading { color: var(--mute, #9a9aa6); margin: 0; padding: 24px; }
+.account-empty { background: var(--tile, #333339); border-radius: 24px; display: grid; gap: 12px; padding: 30px; }
+.account-empty h2, .account-empty p { margin: 0; }
+.account-empty p { color: var(--mute, #9a9aa6); }
+.account-bookings { display: grid; gap: 18px; }
+.account-modal-error { margin: 16px auto 0; max-width: 560px; }
+.account-cancelled { margin: 16px auto 0; max-width: 560px; text-align: center; }
+.receipt .ico { align-items: center; display: grid; font-size: 42px; font-weight: 700; justify-content: center; }
+.receipt .c-green { background: rgba(61, 203, 122, .18); color: var(--green, #3dcb7a); }
+.receipt .c-red { background: rgba(227, 109, 106, .18); color: #e36d6a; }
+@media (max-width: 900px) { .account-sheet { max-width: 100%; } }

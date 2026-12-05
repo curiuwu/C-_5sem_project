@@ -1,0 +1,146 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Coworking.Api.Application;
+using Coworking.Api.Domain;
+using Coworking.Api.Infrastructure;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+namespace Coworking.Api.Endpoints;
+
+public static class ApiMappings
+{
+    public static void MapCoworkingApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api");
+        api.MapGet("/health", async (CoworkingDbContext db, CancellationToken ct) =>
+        {
+            if (!await db.Database.CanConnectAsync(ct)) return Results.Problem("База данных недоступна.", statusCode: 503);
+            return Results.Ok(new { status = "ok" });
+        });
+        api.MapGet("/settings", () => Results.Ok(BookingService.Settings));
+        MapSpaceEndpoints(api);
+        MapBookingEndpoints(api);
+        MapAuthEndpoints(api);
+    }
+
+    private static void MapSpaceEndpoints(RouteGroupBuilder api)
+    {
+        api.MapGet("/spaces", async (CoworkingDbContext db, string? search, string? kind, int? minCapacity, long? maxHourlyRateKopecks, string? amenity, string? sort, int? page, int? pageSize, CancellationToken ct) =>
+        {
+            var currentPage = Math.Max(1, page ?? 1);
+            var take = Math.Clamp(pageSize ?? 12, 1, 50);
+            IQueryable<Space> query = db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).Where(x => x.IsActive);
+            if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Name.Contains(search) || x.Description.Contains(search));
+            if (kind is "OpenSpace" or "MeetingRoom") query = query.Where(x => x.Kind == kind);
+            if (minCapacity is not null) query = query.Where(x => x.Capacity >= minCapacity);
+            if (!string.IsNullOrWhiteSpace(amenity)) query = query.Where(x => x.AmenitiesJson.Contains(amenity));
+            if (maxHourlyRateKopecks is not null) query = query.Where(x => x.Resources.Any(r => r.Tariff != null && r.Tariff.HourlyRateKopecks <= maxHourlyRateKopecks));
+            query = sort switch { "priceAsc" => query.OrderBy(x => x.Resources.Min(r => r.Tariff!.HourlyRateKopecks)), "priceDesc" => query.OrderByDescending(x => x.Resources.Min(r => r.Tariff!.HourlyRateKopecks)), _ => query.OrderBy(x => x.Name) };
+            var total = await query.CountAsync(ct);
+            var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
+            return Results.Ok(new PageResponse<SpaceResponse>(items.Select(ToResponse).ToList(), total, currentPage, take));
+        });
+        api.MapGet("/spaces/{id:int}", async (int id, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            var item = await db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
+            return item is null ? Results.NotFound() : Results.Ok(ToResponse(item));
+        });
+        api.MapGet("/spaces/{id:int}/map", async (int id, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            var resources = await db.Resources.AsNoTracking().Include(x => x.Tariff).Where(x => x.SpaceId == id && x.Space.IsActive).ToListAsync(ct);
+            return resources.Count == 0 ? Results.NotFound() : Results.Ok(new { viewBox = "0 0 800 480", resources = resources.Select(ToResponse) });
+        });
+        api.MapGet("/availability", async (int spaceId, DateTimeOffset startUtc, DateTimeOffset endUtc, CoworkingDbContext db, BookingService bookings, CancellationToken ct) =>
+        {
+            var interval = bookings.ValidateInterval(startUtc, endUtc);
+            var resources = await db.Resources.AsNoTracking().Where(x => x.SpaceId == spaceId).ToListAsync(ct);
+            if (resources.Count == 0) return Results.NotFound();
+            var ids = resources.Where(x => x.IsActive).Select(x => x.Id).ToList();
+            var occupied = await db.BookingSlots.AsNoTracking().Where(x => ids.Contains(x.ResourceId) && x.StartUtc >= interval.Start && x.StartUtc < interval.End).Select(x => x.ResourceId).Distinct().ToListAsync(ct);
+            return Results.Ok(new { resources = resources.Select(x => new AvailabilityItem(x.Id, !x.IsActive ? "Unavailable" : occupied.Contains(x.Id) ? "Occupied" : "Available")) });
+        });
+    }
+
+    private static void MapBookingEndpoints(RouteGroupBuilder api)
+    {
+        api.MapPost("/bookings/quote", async (BookingRequest request, BookingService service, CancellationToken ct) => Results.Ok(await service.QuoteAsync(request, ct))).AddEndpointFilter<AntiforgeryFilter>();
+        var protectedBookings = api.MapGroup("/bookings").RequireAuthorization();
+        protectedBookings.MapPost("", async (BookingRequest request, BookingService service, ClaimsPrincipal user, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            var booking = await service.CreateAsync(UserId(user), request, ct);
+            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct);
+            await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            return Results.Created($"/api/bookings/{booking.Id}", ToResponse(booking, service));
+        }).AddEndpointFilter<AntiforgeryFilter>();
+        protectedBookings.MapGet("/my", async (ClaimsPrincipal user, CoworkingDbContext db, BookingService service, int? page, int? pageSize, CancellationToken ct) =>
+        {
+            var currentPage = Math.Max(1, page ?? 1); var take = Math.Clamp(pageSize ?? 20, 1, 50);
+            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).Where(x => x.UserId == UserId(user)).OrderByDescending(x => x.StartUtc);
+            var total = await query.CountAsync(ct); var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
+            return Results.Ok(new PageResponse<BookingResponse>(items.Select(x => ToResponse(x, service)).ToList(), total, currentPage, take));
+        });
+        protectedBookings.MapGet("/{id:int}", async (int id, ClaimsPrincipal user, CoworkingDbContext db, BookingService service, CancellationToken ct) =>
+        {
+            var item = await db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).SingleOrDefaultAsync(x => x.Id == id && x.UserId == UserId(user), ct);
+            return item is null ? Results.NotFound() : Results.Ok(ToResponse(item, service));
+        });
+        protectedBookings.MapPost("/{id:int}/cancel", async (int id, ClaimsPrincipal user, BookingService service, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            var booking = await service.CancelAsync(id, UserId(user), ct);
+            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            return Results.Ok(ToResponse(booking, service));
+        }).AddEndpointFilter<AntiforgeryFilter>();
+    }
+
+    private static void MapAuthEndpoints(RouteGroupBuilder api)
+    {
+        var auth = api.MapGroup("/auth");
+        auth.MapGet("/csrf", (HttpContext context, IAntiforgery antiforgery) => Results.Ok(new { token = antiforgery.GetAndStoreTokens(context).RequestToken }));
+        auth.MapGet("/me", async (ClaimsPrincipal user, UserManager<ApplicationUser> users) =>
+        {
+            var appUser = await users.GetUserAsync(user); return appUser is null ? Results.Unauthorized() : Results.Ok(await ToUser(appUser, users));
+        }).RequireAuthorization();
+        auth.MapPost("/register", async (RegisterRequest request, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, CancellationToken ct) =>
+        {
+            var user = new ApplicationUser { UserName = request.Email, Email = request.Email, DisplayName = request.DisplayName.Trim() };
+            var result = await users.CreateAsync(user, request.Password);
+            if (!result.Succeeded) return Validation(result.Errors);
+            await users.AddToRoleAsync(user, "Client"); await signIn.SignInAsync(user, false);
+            return Results.Created("/api/profile", await ToUser(user, users));
+        }).AddEndpointFilter<AntiforgeryFilter>();
+        auth.MapPost("/login", async (LoginRequest request, SignInManager<ApplicationUser> signIn, UserManager<ApplicationUser> users) =>
+        {
+            var user = await users.FindByEmailAsync(request.Email);
+            if (user is null || !(await signIn.CheckPasswordSignInAsync(user, request.Password, true)).Succeeded) return Results.Problem("Неверный email или пароль.", statusCode: 400);
+            await signIn.SignInAsync(user, false); return Results.Ok(await ToUser(user, users));
+        }).RequireRateLimiting("login").AddEndpointFilter<AntiforgeryFilter>();
+        auth.MapPost("/logout", async (SignInManager<ApplicationUser> signIn) => { await signIn.SignOutAsync(); return Results.NoContent(); }).RequireAuthorization().AddEndpointFilter<AntiforgeryFilter>();
+        api.MapGet("/profile", async (ClaimsPrincipal user, UserManager<ApplicationUser> users) => Results.Ok(await ToUser((await users.GetUserAsync(user))!, users))).RequireAuthorization();
+        api.MapPut("/profile", async (ProfileRequest request, ClaimsPrincipal principal, UserManager<ApplicationUser> users) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Trim().Length > 100) return Results.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = ["Укажите имя длиной до 100 символов."] });
+            var user = (await users.GetUserAsync(principal))!; user.DisplayName = request.DisplayName.Trim();
+            var result = await users.UpdateAsync(user); return result.Succeeded ? Results.Ok(await ToUser(user, users)) : Validation(result.Errors);
+        }).RequireAuthorization().AddEndpointFilter<AntiforgeryFilter>();
+    }
+
+    private static SpaceResponse ToResponse(Space x) => new(x.Id, x.Name, x.Kind, x.Description, x.Capacity, JsonSerializer.Deserialize<string[]>(x.AmenitiesJson) ?? [], x.ImageUrl, x.Resources.Where(r => r.IsActive && r.Tariff is not null).Select(r => r.Tariff!.HourlyRateKopecks).DefaultIfEmpty().Min(), x.Resources.Select(ToResponse).ToList());
+    private static ResourceResponse ToResponse(Resource x) => new(x.Id, x.SpaceId, x.Name, x.Kind, x.Capacity, x.Tariff?.HourlyRateKopecks ?? 0, x.IsActive, x.X, x.Y, x.Width, x.Height, x.Rotation);
+    private static BookingResponse ToResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.Resource.Name, x.Resource.SpaceId, x.Resource.Space.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x));
+    private static async Task<UserResponse> ToUser(ApplicationUser user, UserManager<ApplicationUser> users) => new(user.Id, user.Email!, user.DisplayName, (await users.IsInRoleAsync(user, "Admin")) ? "Admin" : "Client");
+    private static string UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new UnauthorizedAccessException();
+    private static IResult Validation(IEnumerable<IdentityError> errors) => Results.ValidationProblem(errors.GroupBy(x => x.Code).ToDictionary(x => x.Key, x => x.Select(e => e.Description).ToArray()));
+}
+
+public sealed class AntiforgeryFilter(IAntiforgery antiforgery) : IEndpointFilter
+{
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try { await antiforgery.ValidateRequestAsync(context.HttpContext); }
+        catch (AntiforgeryValidationException) { return Results.Problem("Недействительный CSRF-токен.", statusCode: StatusCodes.Status400BadRequest); }
+        return await next(context);
+    }
+}

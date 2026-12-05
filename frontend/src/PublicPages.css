@@ -1,0 +1,13 @@
+.app2 .carousel .slide .ph {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+}
+
+@media (max-width: 700px) {
+  .app2 .topbar { padding: 12px 16px; gap: 10px; }
+  .app2 .topbar .right { margin-left: 0; width: 100%; }
+  .app2 .topbar .right .btn { flex: 1; }
+  .app2 .topnav { order: 3; width: 100%; }
+  .app2 .topnav a { flex: 1; justify-content: center; }
+}
