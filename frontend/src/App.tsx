@@ -4,6 +4,7 @@ import { ApiError, api } from './api';
 import { Account, Auth, BookingDetails } from './AccountPages';
 import { BookingPage } from './BookingPages';
 import { Catalog, Header, Home } from './PublicPages';
+import { Admin, Moderation } from './StaffPages';
 import type { User } from './types';
 
 function Sheet({ children }: { children: ReactNode }) {
@@ -65,6 +66,8 @@ export default function App() {
       <Route path="/login" element={<Auth key="login" mode="login" onUser={setUser} />} />
       <Route path="/register" element={<Auth key="register" mode="register" onUser={setUser} />} />
       <Route path="/account" element={<RequireUser user={user} loading={loading}>{user && <Account user={user} onUser={setUser} />}</RequireUser>} />
+      <Route path="/moderation" element={<RequireUser user={user} loading={loading}><Moderation user={user} /></RequireUser>} />
+      <Route path="/admin" element={<RequireUser user={user} loading={loading}><Admin user={user} /></RequireUser>} />
       <Route path="/bookings/:id" element={<RequireUser user={user} loading={loading}><BookingDetails /></RequireUser>} />
       <Route path="/bookings/:id/cancel" element={<RequireUser user={user} loading={loading}><BookingDetails cancel /></RequireUser>} />
       <Route path="*" element={<Sheet><h1>Страница не найдена</h1><Link className="back" to="/">← На главную</Link></Sheet>} />

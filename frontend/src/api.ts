@@ -34,7 +34,8 @@ function refreshCsrf() {
 }
 
 type BookingInput = { resourceId: number; startUtc: string; endUtc: string };
-type Page<T> = { items: T[]; total: number };
+export type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
+export type StaffBooking = Booking & { customerName: string };
 const json = (method: string, body: object, signal?: AbortSignal) => ({ method, body: JSON.stringify(body), signal });
 
 async function changeSession<T>(action: string, body: object): Promise<T> {
@@ -56,6 +57,10 @@ export const api = {
   bookings: (signal?: AbortSignal) => request<Page<Booking>>('/api/bookings/my?page=1&pageSize=20', { signal }),
   booking: (id: string) => request<Booking>('/api/bookings/' + encodeURIComponent(id)),
   cancel: (id: number) => request<Booking>(`/api/bookings/${id}/cancel`, json('POST', {})),
+  staffBookings: (page: number, pageSize: number, signal?: AbortSignal) => request<Page<StaffBooking>>(`/api/staff/bookings?page=${page}&pageSize=${pageSize}`, { signal }),
+  staffCancel: (id: number) => request<Booking>(`/api/staff/bookings/${id}/cancel`, json('POST', {})),
+  users: (page: number, pageSize: number, signal?: AbortSignal) => request<Page<User>>(`/api/admin/users?page=${page}&pageSize=${pageSize}`, { signal }),
+  updateUserRole: (id: string, role: 'Client' | 'Moderator') => request<User>(`/api/admin/users/${encodeURIComponent(id)}/role`, json('PUT', { role })),
   login: (body: { email: string; password: string }) => changeSession<User>('login', body),
   register: (body: { displayName: string; email: string; password: string }) => changeSession<User>('register', body),
   logout: () => changeSession<void>('logout', {}),

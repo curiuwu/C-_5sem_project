@@ -1,0 +1,20 @@
+.staff-shell { max-width: 1180px; margin: 0 auto; }
+.staff-table { width: 100%; border-collapse: separate; border-spacing: 0 1px; }
+.staff-table th, .staff-table td { background: var(--tile); padding: 14px 18px; text-align: left; vertical-align: middle; }
+.staff-table th { color: var(--mute); font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.staff-table th:first-child, .staff-table td:first-child { border-radius: 14px 0 0 14px; }
+.staff-table th:last-child, .staff-table td:last-child { border-radius: 0 14px 14px 0; }
+.staff-table b, .staff-table small { display: block; }
+.staff-table small, .staff-muted { color: var(--mute); font-size: 12px; }
+.staff-status, .staff-role { display: inline-flex; border-radius: 999px; padding: 5px 9px; font-size: 12px; font-style: normal; font-weight: 700; white-space: nowrap; }
+.staff-status.Confirmed, .staff-role.Client { background: rgba(63, 208, 201, .15); color: var(--accent); }
+.staff-status.Cancelled { background: rgba(242, 98, 98, .15); color: #ffaaa5; }
+.staff-status.Completed { background: rgba(163, 163, 174, .15); color: var(--mute); }
+.staff-role.Admin { background: rgba(245, 161, 66, .16); color: var(--orange); }
+.staff-role.Moderator { background: rgba(123, 108, 246, .16); color: #b8aeff; }
+.staff-pager { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 18px; color: var(--mute); }
+.staff-dialog { width: min(440px, calc(100vw - 32px)); border: 0; border-radius: 24px; background: var(--sheet); color: var(--text); padding: 30px; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+.staff-dialog::backdrop { background: rgba(8, 8, 10, .65); backdrop-filter: blur(6px); }
+.staff-dialog h2 { margin: 0 0 12px; }.staff-dialog p { color: var(--mute); }.staff-dialog .account-error { color: #ffd1cf; }
+.staff-dialog-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; }
+@media (max-width: 760px) { .staff-table thead { display: none; }.staff-table, .staff-table tbody, .staff-table tr, .staff-table td { display: block; width: 100%; }.staff-table tr { margin-bottom: 12px; }.staff-table td { padding: 8px 14px; }.staff-table td:first-child { padding-top: 14px; border-radius: 14px 14px 0 0; }.staff-table td:last-child { padding-bottom: 14px; border-radius: 0 0 14px 14px; }.staff-pager { justify-content: space-between; } }

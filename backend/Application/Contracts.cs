@@ -12,3 +12,5 @@ public sealed record BookingRequest(int ResourceId, DateTimeOffset StartUtc, Dat
 public sealed record QuoteResponse(int ResourceId, DateTime StartUtc, DateTime EndUtc, long TotalKopecks);
 public sealed record AvailabilityItem(int ResourceId, string Status);
 public sealed record SettingsResponse(string TimeZone, string OpensAt, string ClosesAt, int StepMinutes, int MinDurationMinutes, int MaxDurationMinutes, int AdvanceDays, string Currency);
+public sealed record StaffBookingResponse(int Id, int ResourceId, string ResourceName, int SpaceId, string SpaceName, DateTime StartUtc, DateTime EndUtc, long TotalKopecks, string Status, bool CanCancel, string CustomerName);
+public sealed record RoleChangeRequest(string Role);

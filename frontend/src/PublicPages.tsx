@@ -26,11 +26,13 @@ export function Header({ user, onLogout }: { user?: User; onLogout: () => void }
     <nav className="topnav" aria-label="Основная навигация">
       <NavLink to="/" end><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-6h6v6" /></svg>Главная</NavLink>
       <NavLink to="/spaces"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>Пространства</NavLink>
+      {user && user.role !== 'Client' && <NavLink to="/moderation">Модерация</NavLink>}
+      {user?.role === 'Admin' && <NavLink to="/admin">Администрирование</NavLink>}
     </nav>
     <div className="right">
       {user ? <>
         <Link className="me" to="/account" aria-label="Личный кабинет">
-          <span className="avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><b>{user.displayName}</b>
+          <span className="avatar">{user.displayName.slice(0, 1).toUpperCase()}</span><span><b>{user.displayName}</b><small>{user.role === 'Client' ? 'Пользователь' : user.role === 'Moderator' ? 'Модератор' : 'Администратор'}</small></span>
         </Link>
         <button type="button" className="btn sm ghost" onClick={onLogout}>Выйти</button>
       </> : <>

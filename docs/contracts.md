@@ -1,8 +1,8 @@
-# Контракт первой итерации
+# Контракт сайта «Точка»
 
 Стек: .NET 10, ASP.NET Core, EF Core SQLite, ASP.NET Core Identity (cookie), React + TypeScript + Vite + React Router + CSS Modules. Backend — один проект с каталогами Domain/Application/Infrastructure/Endpoints. UI и API в production на одном origin; Vite proxy /api -> http://127.0.0.1:5080.
 
-Пользователь подтвердил: независимые рабочие места и переговорные без вложенных бронирований; каждый день 09:00–21:00 Europe/Moscow; шаг/минимум 1 час, максимум 8 часов; 30 дней вперёд; отмена строго до начала; почасовой тариф без оплаты. Принято: горизонт — даты от сегодня до сегодня+30 включительно; оба конца на целом часе, один московский день. UTC в хранении, московское время в интерфейсе. Валюта RUB, суммы в целых копейках; цена фиксируется в брони. В этой итерации нет админского UI, загрузок, редактора и публикации.
+Пользователь подтвердил: независимые рабочие места и переговорные без вложенных бронирований; каждый день 09:00–21:00 Europe/Moscow; шаг/минимум 1 час, максимум 8 часов; 30 дней вперёд; отмена строго до начала; почасовой тариф без оплаты. Принято: горизонт — даты от сегодня до сегодня+30 включительно; оба конца на целом часе, один московский день. UTC в хранении, московское время в интерфейсе. Валюта RUB, суммы в целых копейках; цена фиксируется в брони.
 
 ## HTTP
 
@@ -10,7 +10,7 @@ JSON camelCase. Ошибки ProblemDetails {title,status,detail,errors?}. POST/
 
 Типы (ID — целые числа; user ID — строка Identity):
 
-User {id,email,displayName,role:'Client'|'Admin'}
+User {id,email,displayName,role:'Client'|'Moderator'|'Admin'}
 Resource {id,spaceId,name,kind:'Desk'|'MeetingRoom',capacity,hourlyRateKopecks,isActive,x,y,width,height,rotation}
 Space {id,name,kind:'OpenSpace'|'MeetingRoom',description,capacity,amenities:string[],imageUrl:string,minHourlyRateKopecks:number,resources:Resource[]}
 Booking {id,resourceId,resourceName,spaceId,spaceName,startUtc,endUtc,totalKopecks,status:'Confirmed'|'Cancelled'|'Completed',canCancel}
@@ -33,6 +33,15 @@ Booking {id,resourceId,resourceName,spaceId,spaceName,startUtc,endUtc,totalKopec
 - POST /api/auth/logout {} -> 204
 - GET /api/profile -> User
 - PUT /api/profile {displayName} -> User
+
+Служебные маршруты:
+
+- GET /api/staff/bookings?page=&pageSize= -> {items:StaffBooking[],total,page,pageSize}; Moderator/Admin. StaffBooking расширяет Booking полем customerName.
+- POST /api/staff/bookings/{id}/cancel {} -> Booking; Moderator/Admin. Допустима только отмена будущей брони. Отмена освобождает слоты.
+- GET /api/admin/users?page=&pageSize= -> {items:User[],total,page,pageSize}; только Admin.
+- PUT /api/admin/users/{id}/role {role:'Client'|'Moderator'} -> User; только Admin. Роли администраторов меняются оператором через локальную команду назначения.
+
+Регистрация всегда выдаёт Client. Роль для служебного доступа читается из БД, включая запросы из открытых сессий. Маршруты личных бронирований проверяют владельца при любой роли.
 
 Пароль минимум 10 символов, минимум буква в верхнем/нижнем регистре и цифра. Ошибка входа единая. Lockout 5 неудачных входов/15 минут + rate limit. После register/login/logout обновлять CSRF (он связан с identity).
 

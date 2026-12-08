@@ -24,6 +24,7 @@ public static class ApiMappings
         MapSpaceEndpoints(api);
         MapBookingEndpoints(api);
         MapAuthEndpoints(api);
+        MapStaffEndpoints(api);
     }
 
     private static void MapSpaceEndpoints(RouteGroupBuilder api)
@@ -103,18 +104,33 @@ public static class ApiMappings
         {
             var appUser = await users.GetUserAsync(user); return appUser is null ? Results.Unauthorized() : Results.Ok(await ToUser(appUser, users));
         }).RequireAuthorization();
-        auth.MapPost("/register", async (RegisterRequest request, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, CancellationToken ct) =>
+        auth.MapPost("/register", async (RegisterRequest request, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn, CoworkingDbContext db, CancellationToken ct) =>
         {
+            if (request is null || string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password) || string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Trim().Length > 100)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["request"] = ["Укажите корректные email, пароль и имя."] });
             var user = new ApplicationUser { UserName = request.Email, Email = request.Email, DisplayName = request.DisplayName.Trim() };
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var result = await users.CreateAsync(user, request.Password);
             if (!result.Succeeded) return Validation(result.Errors);
-            await users.AddToRoleAsync(user, "Client"); await signIn.SignInAsync(user, false);
+            var roleResult = await users.AddToRoleAsync(user, "Client");
+            if (!roleResult.Succeeded) return Validation(roleResult.Errors);
+            await transaction.CommitAsync(ct);
+            await signIn.SignInAsync(user, false);
             return Results.Created("/api/profile", await ToUser(user, users));
         }).AddEndpointFilter<AntiforgeryFilter>();
-        auth.MapPost("/login", async (LoginRequest request, SignInManager<ApplicationUser> signIn, UserManager<ApplicationUser> users) =>
+        auth.MapPost("/login", async (LoginRequest request, SignInManager<ApplicationUser> signIn, UserManager<ApplicationUser> users,
+            HttpContext context, IHostEnvironment environment) =>
         {
-            var user = await users.FindByEmailAsync(request.Email);
-            if (user is null || !(await signIn.CheckPasswordSignInAsync(user, request.Password, true)).Succeeded) return Results.Problem("Неверный email или пароль.", statusCode: 400);
+            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+                return Results.Problem("Неверный логин или пароль.", statusCode: 400);
+            var identifier = request.Email.Trim();
+            var user = identifier.Equals(LocalDemoAdmin.Login, StringComparison.OrdinalIgnoreCase)
+                ? await users.FindByNameAsync(LocalDemoAdmin.Login)
+                : await users.FindByEmailAsync(identifier);
+            if (user is null ||
+                user.Id == LocalDemoAdmin.Id && !LocalDemoAdmin.CanSignIn(context, environment) ||
+                !(await signIn.CheckPasswordSignInAsync(user, request.Password, true)).Succeeded)
+                return Results.Problem("Неверный логин или пароль.", statusCode: 400);
             await signIn.SignInAsync(user, false); return Results.Ok(await ToUser(user, users));
         }).RequireRateLimiting("login").AddEndpointFilter<AntiforgeryFilter>();
         auth.MapPost("/logout", async (SignInManager<ApplicationUser> signIn) => { await signIn.SignOutAsync(); return Results.NoContent(); }).RequireAuthorization().AddEndpointFilter<AntiforgeryFilter>();
@@ -127,10 +143,68 @@ public static class ApiMappings
         }).RequireAuthorization().AddEndpointFilter<AntiforgeryFilter>();
     }
 
+    private static void MapStaffEndpoints(RouteGroupBuilder api)
+    {
+        var staff = api.MapGroup("/staff").RequireAuthorization("Staff");
+        staff.MapGet("/bookings", async (CoworkingDbContext db, BookingService service, int? page, int? pageSize, CancellationToken ct) =>
+        {
+            var currentPage = Math.Max(1, page ?? 1); var take = Math.Clamp(pageSize ?? 20, 1, 50);
+            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).Include(x => x.User).OrderByDescending(x => x.StartUtc);
+            var total = await query.CountAsync(ct); var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
+            return Results.Ok(new PageResponse<StaffBookingResponse>(items.Select(x => ToStaffResponse(x, service)).ToList(), total, currentPage, take));
+        });
+        staff.MapPost("/bookings/{id:int}/cancel", async (int id, ClaimsPrincipal principal, BookingService service, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            var booking = await service.CancelForStaffAsync(id, UserId(principal), ct);
+            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            return Results.Ok(ToResponse(booking, service));
+        }).AddEndpointFilter<AntiforgeryFilter>();
+
+        var admin = api.MapGroup("/admin").RequireAuthorization("Admin");
+        admin.MapGet("/users", async (UserManager<ApplicationUser> users, int? page, int? pageSize, CancellationToken ct) =>
+        {
+            var currentPage = Math.Max(1, page ?? 1); var take = Math.Clamp(pageSize ?? 20, 1, 50);
+            var query = users.Users.AsNoTracking().OrderBy(x => x.Email);
+            var total = await query.CountAsync(ct); var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
+            var responses = new List<UserResponse>(items.Count);
+            foreach (var item in items) responses.Add(await ToUser(item, users));
+            return Results.Ok(new PageResponse<UserResponse>(responses, total, currentPage, take));
+        });
+        admin.MapPut("/users/{id}/role", async (string id, RoleChangeRequest request, ClaimsPrincipal principal, UserManager<ApplicationUser> users, CoworkingDbContext db, CancellationToken ct) =>
+        {
+            if (request is null || request.Role is not ("Client" or "Moderator")) return Results.ValidationProblem(new Dictionary<string, string[]> { ["role"] = ["Допустимы только роли Client и Moderator."] });
+            var callerId = UserId(principal);
+            if (string.Equals(callerId, id, StringComparison.Ordinal)) return Results.Problem("Нельзя изменить собственную роль.", statusCode: StatusCodes.Status409Conflict);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var caller = await users.FindByIdAsync(callerId);
+            if (caller is null || !await users.IsInRoleAsync(caller, "Admin"))
+                return Results.Forbid();
+            var target = await users.FindByIdAsync(id);
+            if (target is null) return Results.NotFound();
+            var current = await users.GetRolesAsync(target);
+            if (current.Contains("Admin", StringComparer.Ordinal)) return Results.Problem("Роль администратора нельзя изменить через API.", statusCode: StatusCodes.Status409Conflict);
+            var remove = current.Where(x => x is "Client" or "Moderator").ToArray();
+            if (remove.Length > 0)
+            {
+                var removed = await users.RemoveFromRolesAsync(target, remove);
+                if (!removed.Succeeded) return Validation(removed.Errors);
+            }
+            var added = await users.AddToRoleAsync(target, request.Role);
+            if (!added.Succeeded) return Validation(added.Errors);
+            await transaction.CommitAsync(ct);
+            return Results.Ok(await ToUser(target, users));
+        }).AddEndpointFilter<AntiforgeryFilter>();
+    }
+
     private static SpaceResponse ToResponse(Space x) => new(x.Id, x.Name, x.Kind, x.Description, x.Capacity, JsonSerializer.Deserialize<string[]>(x.AmenitiesJson) ?? [], x.ImageUrl, x.Resources.Where(r => r.IsActive && r.Tariff is not null).Select(r => r.Tariff!.HourlyRateKopecks).DefaultIfEmpty().Min(), x.Resources.Select(ToResponse).ToList());
     private static ResourceResponse ToResponse(Resource x) => new(x.Id, x.SpaceId, x.Name, x.Kind, x.Capacity, x.Tariff?.HourlyRateKopecks ?? 0, x.IsActive, x.X, x.Y, x.Width, x.Height, x.Rotation);
     private static BookingResponse ToResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.Resource.Name, x.Resource.SpaceId, x.Resource.Space.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x));
-    private static async Task<UserResponse> ToUser(ApplicationUser user, UserManager<ApplicationUser> users) => new(user.Id, user.Email!, user.DisplayName, (await users.IsInRoleAsync(user, "Admin")) ? "Admin" : "Client");
+    private static StaffBookingResponse ToStaffResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.Resource.Name, x.Resource.SpaceId, x.Resource.Space.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x), x.User.DisplayName);
+    private static async Task<UserResponse> ToUser(ApplicationUser user, UserManager<ApplicationUser> users)
+    {
+        var role = await users.IsInRoleAsync(user, "Admin") ? "Admin" : await users.IsInRoleAsync(user, "Moderator") ? "Moderator" : "Client";
+        return new(user.Id, user.Email!, user.DisplayName, role);
+    }
     private static string UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new UnauthorizedAccessException();
     private static IResult Validation(IEnumerable<IdentityError> errors) => Results.ValidationProblem(errors.GroupBy(x => x.Code).ToDictionary(x => x.Key, x => x.Select(e => e.Description).ToArray()));
 }

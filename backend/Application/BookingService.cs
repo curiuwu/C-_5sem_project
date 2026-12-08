@@ -1,6 +1,7 @@
 using Coworking.Api.Domain;
 using Coworking.Api.Infrastructure;
 using Microsoft.Data.Sqlite;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Coworking.Api.Application;
@@ -10,7 +11,7 @@ public sealed class BookingRuleException(string message, int status = StatusCode
     public int Status { get; } = status;
 }
 
-public sealed class BookingService(CoworkingDbContext db, TimeProvider timeProvider)
+public sealed class BookingService(CoworkingDbContext db, TimeProvider timeProvider, UserManager<ApplicationUser> users)
 {
     private static readonly TimeZoneInfo Moscow = ResolveMoscow();
     public static readonly SettingsResponse Settings = new("Europe/Moscow", "09:00", "21:00", 60, 60, 480, 30, "RUB");
@@ -46,10 +47,22 @@ public sealed class BookingService(CoworkingDbContext db, TimeProvider timeProvi
         return booking;
     }
 
-    public async Task<Booking> CancelAsync(int id, string userId, CancellationToken ct)
+    public Task<Booking> CancelAsync(int id, string? userId, CancellationToken ct) => CancelCoreAsync(id, userId, null, ct);
+
+    public Task<Booking> CancelForStaffAsync(int id, string actorId, CancellationToken ct) => CancelCoreAsync(id, null, actorId, ct);
+
+    private async Task<Booking> CancelCoreAsync(int id, string? userId, string? staffActorId, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var booking = await db.Bookings.Include(x => x.Slots).SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct)
+        if (staffActorId is not null)
+        {
+            var actor = await users.FindByIdAsync(staffActorId);
+            if (actor is null || (!await users.IsInRoleAsync(actor, "Moderator") && !await users.IsInRoleAsync(actor, "Admin")))
+                throw new BookingRuleException("Недостаточно прав.", StatusCodes.Status403Forbidden);
+        }
+        var bookings = db.Bookings.Include(x => x.Slots).Where(x => x.Id == id);
+        if (userId is not null) bookings = bookings.Where(x => x.UserId == userId);
+        var booking = await bookings.SingleOrDefaultAsync(ct)
             ?? throw new BookingRuleException("Бронирование не найдено.", StatusCodes.Status404NotFound);
         if (booking.Status == BookingStatuses.Cancelled) return booking;
         if (booking.StartUtc <= timeProvider.GetUtcNow().UtcDateTime)

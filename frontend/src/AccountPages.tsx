@@ -89,11 +89,11 @@ export function Auth({ mode, onUser }: { mode: AuthMode; onUser: (user: User) =>
         {mode === 'register' && <label className="field">Имя
           <input name="displayName" autoComplete="name" required disabled={pending} />
         </label>}
-        <label className="field">Эл. почта
-          <input name="email" type="email" autoComplete="email" required disabled={pending} />
+        <label className="field">{mode === 'login' ? 'Почта или логин' : 'Эл. почта'}
+          <input name="email" type={mode === 'login' ? 'text' : 'email'} autoComplete={mode === 'login' ? 'username' : 'email'} required disabled={pending} />
         </label>
         <label className="field">Пароль
-          <input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={10} required disabled={pending} />
+          <input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 10 : undefined} required disabled={pending} />
         </label>
         {mode === 'register' && <p className="account-help">Не менее 10 символов: строчная и заглавная буквы, цифра.</p>}
         {error && <p className="account-error" role="alert" tabIndex={-1}>{error}</p>}

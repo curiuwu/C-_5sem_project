@@ -1,4 +1,4 @@
-export type Role='Client'|'Admin'; export type Kind='Desk'|'MeetingRoom';
+export type Role='Client'|'Moderator'|'Admin'; export type Kind='Desk'|'MeetingRoom';
 export interface User { id:string; email:string; displayName:string; role:Role }
 export interface Resource { id:number; spaceId:number; name:string; kind:Kind; capacity:number; hourlyRateKopecks:number; isActive:boolean; x:number; y:number; width:number; height:number; rotation:number }
 export interface Space { id:number; name:string; kind:'OpenSpace'|'MeetingRoom'; description:string; capacity:number; amenities:string[]; imageUrl:string; minHourlyRateKopecks:number; resources:Resource[] }

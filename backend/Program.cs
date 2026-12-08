@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using System.Security.Claims;
 using Coworking.Api.Application;
 using Coworking.Api.Domain;
 using Coworking.Api.Endpoints;
@@ -10,7 +11,16 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+const string createDemoAdminOption = "--create-local-admin";
+var createDemoAdmin = args.Contains(createDemoAdminOption, StringComparer.OrdinalIgnoreCase);
+var builder = WebApplication.CreateBuilder(args.Where(arg =>
+    !arg.Equals(createDemoAdminOption, StringComparison.OrdinalIgnoreCase)).ToArray());
+if (createDemoAdmin && !builder.Environment.IsDevelopment())
+{
+    Console.Error.WriteLine("Local demo accounts can be created only in Development.");
+    Environment.ExitCode = 2;
+    return;
+}
 if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])) builder.WebHost.UseUrls("http://127.0.0.1:5080");
 var dataProtectionPath = Path.Combine(Path.GetTempPath(), "Coworking.Api", "data-protection-keys");
 Directory.CreateDirectory(dataProtectionPath);
@@ -46,9 +56,25 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.Cookie.SecurePolicy = builder.Environment.IsProduction() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
     options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+    var validateIdentity = options.Events.OnValidatePrincipal;
+    options.Events.OnValidatePrincipal = context =>
+    {
+        if (context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier) == LocalDemoAdmin.Id &&
+            !LocalDemoAdmin.CanSignIn(context.HttpContext, builder.Environment))
+        {
+            context.RejectPrincipal();
+            return Task.CompletedTask;
+        }
+        return validateIdentity(context);
+    };
 });
 builder.Services.AddAntiforgery(options => { options.HeaderName = "X-CSRF-TOKEN"; options.Cookie.SameSite = SameSiteMode.Lax; options.Cookie.SecurePolicy = builder.Environment.IsProduction() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest; });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Staff", policy => { policy.RequireAuthenticatedUser(); policy.AddRequirements(new CurrentRoleRequirement("Moderator", "Admin")); });
+    options.AddPolicy("Admin", policy => { policy.RequireAuthenticatedUser(); policy.AddRequirements(new CurrentRoleRequirement("Admin")); });
+});
+builder.Services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, CurrentRoleHandler>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -84,7 +110,14 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
-if (app.Environment.IsDevelopment())
+var grantAdminEmail = ReadOption(args, "--grant-admin");
+if (args.Contains("--grant-admin", StringComparer.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(grantAdminEmail))
+{
+    Console.Error.WriteLine("Usage: --grant-admin <email>");
+    Environment.ExitCode = 2;
+    return;
+}
+if (app.Environment.IsDevelopment() || args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
 {
     app.MapOpenApi();
     app.UseSwagger();
@@ -92,19 +125,77 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<CoworkingDbContext>();
     await db.Database.MigrateAsync();
-    var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-    if (!await roles.RoleExistsAsync("Client")) await roles.CreateAsync(new IdentityRole("Client"));
-    if (!await roles.RoleExistsAsync("Admin")) await roles.CreateAsync(new IdentityRole("Admin"));
+    await EnsureRolesAsync(scope.ServiceProvider);
+    if (createDemoAdmin)
+    {
+        var password = Console.ReadLine();
+        if (string.IsNullOrEmpty(password))
+        {
+            Console.Error.WriteLine("Pass the local demo password on stdin.");
+            Environment.ExitCode = 2;
+            return;
+        }
+        try
+        {
+            await LocalDemoAdmin.CreateAsync(scope.ServiceProvider, password);
+            Console.WriteLine("Local demo administrator created.");
+        }
+        catch (InvalidOperationException error)
+        {
+            Console.Error.WriteLine(error.Message);
+            Environment.ExitCode = 3;
+        }
+        return;
+    }
     await DatabaseSeeder.SeedAsync(db);
 }
-else if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
+else if (grantAdminEmail is not null)
 {
     await using var scope = app.Services.CreateAsyncScope();
+    await EnsureRolesAsync(scope.ServiceProvider);
+}
+if (grantAdminEmail is not null)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
     var db = scope.ServiceProvider.GetRequiredService<CoworkingDbContext>();
-    await db.Database.MigrateAsync();
-    await DatabaseSeeder.SeedAsync(db);
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    var user = await users.FindByEmailAsync(grantAdminEmail);
+    if (user is null)
+    {
+        Console.Error.WriteLine("User not found.");
+        Environment.ExitCode = 3;
+        return;
+    }
+    var existing = await users.GetRolesAsync(user);
+    if (existing.Contains("Admin", StringComparer.Ordinal))
+    {
+        await transaction.CommitAsync();
+        Console.WriteLine($"User {grantAdminEmail} is already an Admin.");
+        return;
+    }
+    if (existing.Count > 0)
+    {
+        var removed = await users.RemoveFromRolesAsync(user, existing);
+        if (!removed.Succeeded)
+        {
+            Console.Error.WriteLine(string.Join(Environment.NewLine, removed.Errors.Select(x => x.Description)));
+            Environment.ExitCode = 4;
+            return;
+        }
+    }
+    var result = await users.AddToRoleAsync(user, "Admin");
+    if (!result.Succeeded)
+    {
+        Console.Error.WriteLine(string.Join(Environment.NewLine, result.Errors.Select(x => x.Description)));
+        Environment.ExitCode = 4;
+        return;
+    }
+    await transaction.CommitAsync();
+    Console.WriteLine($"User {grantAdminEmail} was granted the Admin role.");
     return;
 }
+if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)) return;
 app.MapCoworkingApi();
 app.MapFallback(async context =>
 {
@@ -116,5 +207,22 @@ app.MapFallback(async context =>
     await context.Response.SendFileAsync(Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html"));
 });
 app.Run();
+
+static async Task EnsureRolesAsync(IServiceProvider services)
+{
+    var roles = services.GetRequiredService<RoleManager<IdentityRole>>();
+    foreach (var role in new[] { "Client", "Moderator", "Admin" })
+        if (!await roles.RoleExistsAsync(role))
+        {
+            var created = await roles.CreateAsync(new IdentityRole(role));
+            if (!created.Succeeded) throw new InvalidOperationException($"Unable to create role {role}.");
+        }
+}
+
+static string? ReadOption(string[] args, string name)
+{
+    var index = Array.FindIndex(args, x => string.Equals(x, name, StringComparison.OrdinalIgnoreCase));
+    return index >= 0 && index + 1 < args.Length ? args[index + 1].Trim() : null;
+}
 
 public partial class Program;
