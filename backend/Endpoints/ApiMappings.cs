@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Coworking.Api.Application;
 using Coworking.Api.Domain;
 using Coworking.Api.Infrastructure;
@@ -33,15 +34,44 @@ public static class ApiMappings
         {
             var currentPage = Math.Max(1, page ?? 1);
             var take = Math.Clamp(pageSize ?? 12, 1, 50);
-            IQueryable<Space> query = db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).Include(x => x.Resources).ThenInclude(x => x.Table).Where(x => x.IsActive);
-            if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Name.Contains(search) || x.Description.Contains(search));
+            IQueryable<Space> query = db.Spaces.AsNoTracking().Where(x => x.IsActive);
             if (kind is "OpenSpace" or "MeetingRoom") query = query.Where(x => x.Kind == kind);
             if (minCapacity is not null) query = query.Where(x => x.Capacity >= minCapacity);
-            if (!string.IsNullOrWhiteSpace(amenity)) query = query.Where(x => x.AmenitiesJson.Contains(amenity));
-            if (maxHourlyRateKopecks is not null) query = query.Where(x => x.Resources.Any(r => r.Tariff != null && r.Tariff.HourlyRateKopecks <= maxHourlyRateKopecks));
-            query = sort switch { "priceAsc" => query.OrderBy(x => x.Resources.Min(r => r.Tariff!.HourlyRateKopecks)), "priceDesc" => query.OrderByDescending(x => x.Resources.Min(r => r.Tariff!.HourlyRateKopecks)), _ => query.OrderBy(x => x.Name) };
+            if (maxHourlyRateKopecks is not null) query = query.Where(x => x.Resources.Any(r => r.IsActive && r.Tariff != null && r.Tariff.HourlyRateKopecks <= maxHourlyRateKopecks));
+
+            var searchTerms = CatalogTerms(search);
+            var amenityTerms = CatalogTerms(amenity);
+            if (searchTerms.Length > 0 || amenityTerms.Length > 0)
+            {
+                var candidates = await query.Select(x => new
+                {
+                    x.Id, x.Name, x.Kind, x.Description, x.AmenitiesJson,
+                    ResourceNames = x.Resources.Where(r => r.IsActive).Select(r => r.Name).ToList()
+                }).ToListAsync(ct);
+
+                // SQLite's string search uses ASCII case folding, so match Cyrillic terms with .NET.
+                var matchingIds = candidates.Where(x =>
+                    CatalogMatches(searchTerms, $"{x.Name} {x.Description} {CatalogAliases(x.Kind)} {string.Join(' ', x.ResourceNames)}")
+                    && (amenityTerms.Length == 0 || CatalogMatches(amenityTerms, string.Join(' ', JsonSerializer.Deserialize<string[]>(x.AmenitiesJson) ?? []))))
+                    .Select(x => x.Id).ToArray();
+                if (matchingIds.Length == 0) return Results.Ok(new PageResponse<SpaceResponse>([], 0, currentPage, take));
+                query = query.Where(x => matchingIds.Contains(x.Id));
+            }
+
             var total = await query.CountAsync(ct);
-            var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
+            var skip = (currentPage - 1L) * take;
+            if (skip >= total) return Results.Ok(new PageResponse<SpaceResponse>([], total, currentPage, take));
+
+            var ordered = sort switch
+            {
+                "priceAsc" => query.OrderBy(x => x.Resources.Where(r => r.IsActive && r.Tariff != null).Min(r => (long?)r.Tariff!.HourlyRateKopecks)),
+                "priceDesc" => query.OrderByDescending(x => x.Resources.Where(r => r.IsActive && r.Tariff != null).Min(r => (long?)r.Tariff!.HourlyRateKopecks)),
+                _ => query.OrderBy(x => x.Name)
+            };
+            var items = await ordered.ThenBy(x => x.Id).Skip((int)skip).Take(take)
+                .Include(x => x.Resources).ThenInclude(x => x.Tariff)
+                .Include(x => x.Resources).ThenInclude(x => x.Table)
+                .ToListAsync(ct);
             return Results.Ok(new PageResponse<SpaceResponse>(items.Select(ToResponse).ToList(), total, currentPage, take));
         });
         api.MapGet("/spaces/{id:int}", async (int id, CoworkingDbContext db, CancellationToken ct) =>
@@ -64,6 +94,22 @@ public static class ApiMappings
             return Results.Ok(new { resources = resources.Select(x => new AvailabilityItem(x.Id, !x.IsActive ? "Unavailable" : occupied.Contains(x.Id) ? "Occupied" : "Available")) });
         });
     }
+
+    private static string[] CatalogTerms(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? [] :
+            Regex.Split(NormalizeCatalogText(text), @"[^\p{L}\p{N}]+").Where(term => term.Length > 0).ToArray();
+
+    private static bool CatalogMatches(string[] terms, string text) =>
+        terms.Length == 0 || terms.All(NormalizeCatalogText(text).Contains);
+
+    private static string NormalizeCatalogText(string text) => text.Normalize().ToLowerInvariant().Replace('ё', 'е');
+
+    private static string CatalogAliases(string kind) => kind switch
+    {
+        "MeetingRoom" => "переговорка переговорки переговорные переговорную переговорок комната комнаты комнату комнат зал залы встреча встречи meeting room",
+        "OpenSpace" => "открытое пространство рабочее место рабочие места рабочих мест опенспейс open space",
+        _ => ""
+    };
 
     private static void MapBookingEndpoints(RouteGroupBuilder api)
     {

@@ -87,14 +87,16 @@ export function Catalog() {
   const [params, setParams] = useSearchParams();
   const query = new URLSearchParams(params); query.set('page', '1'); query.set('pageSize', '12');
   const spaces = useSpaces(query);
+  const maxRate = params.get('maxHourlyRateKopecks') ?? '';
+  const rateOptions = new Set(['25000', '35000', '120000']);
   function change(name: string, value: string) { const next = new URLSearchParams(params); value ? next.set(name, value) : next.delete(name); setParams(next); }
   return <>
     <div className="phead"><div><p className="eyebrow">Пространства</p><h1>Найдите своё место</h1></div><span className="chip">{spaces.value?.total ?? '—'} пространства</span></div>
     <div className="filters">
-      <input aria-label="Поиск" placeholder="Поиск" value={params.get('search') ?? ''} onChange={event => change('search', event.target.value)}/>
+      <input aria-label="Поиск" placeholder="Название или тип пространства" value={params.get('search') ?? ''} onChange={event => change('search', event.target.value)}/>
       <select aria-label="Формат" value={params.get('kind') ?? ''} onChange={event => change('kind', event.target.value)}><option value="">Все форматы</option><option value="OpenSpace">Рабочие места</option><option value="MeetingRoom">Переговорные</option></select>
       <select aria-label="Вместимость" value={params.get('minCapacity') ?? ''} onChange={event => change('minCapacity', event.target.value)}><option value="">Любая вместимость</option><option value="1">от 1 человека</option><option value="4">от 4 человек</option><option value="8">от 8 человек</option></select>
-      <select aria-label="Максимальная цена" value={params.get('maxHourlyRateKopecks') ?? ''} onChange={event => change('maxHourlyRateKopecks', event.target.value)}><option value="">Любая цена</option><option value="30000">до 300 ₽/ч</option><option value="100000">до 1 000 ₽/ч</option><option value="150000">до 1 500 ₽/ч</option></select>
+      <select aria-label="Максимальная цена" value={maxRate} onChange={event => change('maxHourlyRateKopecks', event.target.value)}><option value="">Любая цена</option>{maxRate && !rateOptions.has(maxRate) && <option value={maxRate}>до {new Intl.NumberFormat('ru-RU').format(Number(maxRate) / 100)} ₽/ч</option>}<option value="25000">до 250 ₽/ч</option><option value="35000">до 350 ₽/ч</option><option value="120000">до 1 200 ₽/ч</option></select>
       <input aria-label="Оснащение" placeholder="Оснащение" value={params.get('amenity') ?? ''} onChange={event => change('amenity', event.target.value)}/>
       <select aria-label="Сортировка" value={params.get('sort') ?? ''} onChange={event => change('sort', event.target.value)}><option value="">Сортировка</option><option value="priceAsc">Сначала дешевле</option><option value="priceDesc">Сначала дороже</option><option value="name">По названию</option></select>
     </div>

@@ -16,11 +16,11 @@ public static class DatabaseSeeder
             var table = new RoomTable { Name = $"Стол {tableNumber}", X = 70 + (tableNumber - 1) % 3 * 210, Y = 70 + (tableNumber - 1) / 3 * 150, Width = 120, Height = 80 };
             loft.Tables.Add(table);
             for (var seat = 1; seat <= 4; seat++)
-                loft.Resources.Add(new Resource { Name = $"Стол {tableNumber} · место {seat}", Kind = "Desk", Capacity = 1, X = table.X, Y = table.Y, Width = table.Width, Height = table.Height, Table = table, SeatNumber = seat, Tariff = new Tariff { HourlyRateKopecks = 500 } });
+                loft.Resources.Add(new Resource { Name = $"Стол {tableNumber} · место {seat}", Kind = "Desk", Capacity = 1, X = table.X, Y = table.Y, Width = table.Width, Height = table.Height, Table = table, SeatNumber = seat, Tariff = new Tariff { HourlyRateKopecks = 25_000 } });
         }
         db.Spaces.AddRange(loft,
-            Create("Фокус", "OpenSpace", open, "Тихая зона с отдельными рабочими местами.", 12, "[\"Wi-Fi\",\"Тишина\",\"Розетки\"]", "/images/focus.svg", "Место", "Desk", 4, 650),
-            Create("Переговорная", "MeetingRoom", meeting, "Комната для встреч, звонков и презентаций.", 8, "[\"Экран\",\"Wi-Fi\",\"Доска\"]", "/images/meeting.svg", "Переговорная", "MeetingRoom", 2, 1500));
+            Create("Фокус", "OpenSpace", open, "Тихая зона с отдельными рабочими местами.", 12, "[\"Wi-Fi\",\"Тишина\",\"Розетки\"]", "/images/focus.svg", "Место", "Desk", 4, 35_000),
+            Create("Переговорная", "MeetingRoom", meeting, "Комната для встреч, звонков и презентаций.", 8, "[\"Экран\",\"Wi-Fi\",\"Доска\"]", "/images/meeting.svg", "Переговорная", "MeetingRoom", 2, 120_000));
         await db.SaveChangesAsync(ct);
     }
 
