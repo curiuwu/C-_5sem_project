@@ -17,6 +17,10 @@ const kinds = { loft: 'c-orange', meeting: 'c-violet', focus: 'c-green' } as con
 type Schedule = Partial<Record<number, Availability['resources']>>;
 type Draft = { resource?: number; date: string; start?: number; end?: number };
 
+const resourceLabel = (resource: Resource) => resource.tableId !== null && resource.tableId !== undefined
+  ? `${resource.tableName ?? `Стол ${resource.tableId}`}, место ${resource.seatNumber ?? resource.name}`
+  : resource.name;
+
 function Step({ number, title, note, children }: { number: number; title: string; note?: string; children: ReactNode }) {
   return <section className="pk-step">
     <header><span className="pk-num" aria-hidden="true">{number}</span><h2>{title}</h2>{note && <small>{note}</small>}</header>
@@ -238,7 +242,7 @@ function BookingFlow({ space, resources, settings, confirmation, user }: {
               const status = placeStatus(resource);
               return <button type="button" key={resource.id} className={`btn sm ${resource.id === selected?.id ? '' : 'ghost'}`}
                 disabled={status === 'Occupied' || status === 'Unavailable'} aria-pressed={selected?.id === resource.id}
-                onClick={() => change({ resource: selected?.id === resource.id ? undefined : resource.id })}>{resource.name}</button>;
+                onClick={() => change({ resource: selected?.id === resource.id ? undefined : resource.id })}>{resourceLabel(resource)}</button>;
             })}
           </div></details>
           {!resources.length && <p className="pk-hint">Для этого пространства пока нет доступных мест.</p>}
@@ -298,7 +302,7 @@ function BookingFlow({ space, resources, settings, confirmation, user }: {
       <aside className="pk-sum" aria-label="Ваша бронь">
         <p className="eyebrow">Ваша бронь</p>
         <div className="pk-mini"><SpacePlan resources={resources} kind={kind} status={placeStatus} selected={selected?.id} /></div>
-        <dl><div><dt>Место</dt><dd>{selected?.name ?? '—'}</dd></div>
+        <dl><div><dt>Место</dt><dd>{selected ? resourceLabel(selected) : '—'}</dd></div>
           <div><dt>Дата</dt><dd>{shortDate}</dd></div><div><dt>Время</dt><dd>{timeLabel}</dd></div>
           <div><dt>Длительность</dt><dd>{length > 0 ? `${length} ч` : '—'}</dd></div></dl>
         {warn ? <p className="v5-notice" role="alert">{warn}</p> : unavailable ?

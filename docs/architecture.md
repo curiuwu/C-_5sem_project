@@ -13,22 +13,30 @@ flowchart LR
 
 ```mermaid
 erDiagram
-  AspNetUsers ||--o{ Bookings : owns
-  Spaces ||--o{ Resources : contains
+  Users ||--o{ Bookings : owns
+  Users ||--o{ AspNetUserRoles : assigned
+  Roles ||--o{ AspNetUserRoles : grants
+  Room_Types o|--o{ Rooms : classifies
+  Rooms ||--o{ Resources : contains
+  Rooms ||--o{ RoomTables : contains
+  RoomTables o|--o{ Resources : groups
   Tariffs ||--o{ Resources : prices
   Resources ||--o{ Bookings : reserved
   Bookings ||--o{ BookingSlots : occupies
   Resources ||--o{ BookingSlots : locks
-  Spaces {
+  Rooms {
     int Id PK
+    int RoomTypeId FK
     string Name
     string Kind
     bool IsActive
   }
   Resources {
     int Id PK
-    int SpaceId FK
+    int RoomId FK
     int TariffId FK
+    int TableId FK
+    int SeatNumber
     string Kind
     int Capacity
     bool IsActive
@@ -52,10 +60,15 @@ erDiagram
     string Status
   }
   BookingSlots {
-    int ResourceId PK,FK
-    datetime StartUtc PK
+    int Id PK
+    int ResourceId FK
+    datetime StartUtc
     int BookingId FK
   }
 ```
 
-Ключ слота не включает пользователя или ID брони, иначе разные брони смогли бы занять один час. Пересечение определяется занятыми часами [start,end), последний конец не включён. Сервер заново проверяет расписание и тариф при сохранении, предварительный quote не резервирует место.
+Уникальный индекс слота содержит идентификатор ресурса и начало часа. Пересечение определяется занятыми часами [start,end). Сервер заново проверяет расписание и тариф при сохранении. Предварительный расчёт стоимости не резервирует место.
+
+В Лофте места группируются в столы, но в новых бронях блокируется только выбранное место. Слоты действующих броней целого стола сохраняются для всех его мест и освобождаются вместе при отмене.
+
+Физическая схема также содержит таблицы отзывов, событий и регистраций, допуслуг и уведомлений. Эти таблицы задают связи хранения данных. Пользовательские сценарии для них не входят в реализацию выбора места. Таблиц лояльности и наград в схеме нет.

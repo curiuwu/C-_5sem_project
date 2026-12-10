@@ -82,7 +82,7 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
 
-                    b.ToTable("AspNetUsers", (string)null);
+                    b.ToTable("Users", (string)null);
                 });
 
             modelBuilder.Entity("Coworking.Api.Domain.Booking", b =>
@@ -92,6 +92,9 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LegacyResourceName")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ResourceId")
@@ -121,6 +124,33 @@ namespace Coworking.Api.Infrastructure.Migrations
                     b.ToTable("Bookings");
                 });
 
+            modelBuilder.Entity("Coworking.Api.Domain.BookingExtra", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ExtraServiceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UnitPriceKopecks")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("ExtraServiceId");
+
+                    b.ToTable("Booking_Extras", (string)null);
+                });
+
             modelBuilder.Entity("Coworking.Api.Domain.BookingSlot", b =>
                 {
                     b.Property<int>("Id")
@@ -144,6 +174,170 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("BookingSlots");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.CoworkingEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("EventTypeId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OrganizerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventTypeId");
+
+                    b.HasIndex("OrganizerId");
+
+                    b.HasIndex("RoomId");
+
+                    b.ToTable("Events", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.EventRegistration", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RegisteredUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("EventId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("Event_Registrations", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.EventType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Event_Types", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.ExtraService", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PriceKopecks")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Extra_Services", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Notification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NotificationChannelId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ReadUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NotificationChannelId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Notifications", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.NotificationChannel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Notification_Channels", (string)null);
                 });
 
             modelBuilder.Entity("Coworking.Api.Domain.Resource", b =>
@@ -171,10 +365,16 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("RoomId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("Rotation")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("SpaceId")
+                    b.Property<int?>("SeatNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TableId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("TariffId")
@@ -191,11 +391,110 @@ namespace Coworking.Api.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SpaceId");
+                    b.HasIndex("RoomId");
 
                     b.HasIndex("TariffId");
 
+                    b.HasIndex("TableId", "SeatNumber")
+                        .IsUnique();
+
                     b.ToTable("Resources");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("BookingId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("EventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("EventId");
+
+                    b.HasIndex("RoomId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Reviews", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.RoomTable", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Height")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RoomId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Rotation")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Width")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("X")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("Y")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoomId");
+
+                    b.ToTable("RoomTables", (string)null);
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.RoomType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Room_Types", (string)null);
                 });
 
             modelBuilder.Entity("Coworking.Api.Domain.Space", b =>
@@ -232,9 +531,14 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("RoomTypeId")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
-                    b.ToTable("Spaces");
+                    b.HasIndex("RoomTypeId");
+
+                    b.ToTable("Rooms", (string)null);
                 });
 
             modelBuilder.Entity("Coworking.Api.Domain.Tariff", b =>
@@ -274,7 +578,7 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("RoleNameIndex");
 
-                    b.ToTable("AspNetRoles", (string)null);
+                    b.ToTable("Roles", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -398,6 +702,25 @@ namespace Coworking.Api.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Coworking.Api.Domain.BookingExtra", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.ExtraService", "ExtraService")
+                        .WithMany("BookingExtras")
+                        .HasForeignKey("ExtraServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("ExtraService");
+                });
+
             modelBuilder.Entity("Coworking.Api.Domain.BookingSlot", b =>
                 {
                     b.HasOne("Coworking.Api.Domain.Booking", "Booking")
@@ -415,13 +738,82 @@ namespace Coworking.Api.Infrastructure.Migrations
                     b.Navigation("Booking");
                 });
 
-            modelBuilder.Entity("Coworking.Api.Domain.Resource", b =>
+            modelBuilder.Entity("Coworking.Api.Domain.CoworkingEvent", b =>
                 {
-                    b.HasOne("Coworking.Api.Domain.Space", "Space")
-                        .WithMany("Resources")
-                        .HasForeignKey("SpaceId")
+                    b.HasOne("Coworking.Api.Domain.EventType", "EventType")
+                        .WithMany("Events")
+                        .HasForeignKey("EventTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.ApplicationUser", "Organizer")
+                        .WithMany()
+                        .HasForeignKey("OrganizerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Coworking.Api.Domain.Space", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("EventType");
+
+                    b.Navigation("Organizer");
+
+                    b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.EventRegistration", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.CoworkingEvent", "Event")
+                        .WithMany("Registrations")
+                        .HasForeignKey("EventId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Event");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Notification", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.NotificationChannel", "NotificationChannel")
+                        .WithMany("Notifications")
+                        .HasForeignKey("NotificationChannelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("NotificationChannel");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Resource", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.Space", "Room")
+                        .WithMany("Resources")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.RoomTable", "Table")
+                        .WithMany("Resources")
+                        .HasForeignKey("TableId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Coworking.Api.Domain.Tariff", "Tariff")
                         .WithMany("Resources")
@@ -429,9 +821,65 @@ namespace Coworking.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.Navigation("Space");
+                    b.Navigation("Room");
+
+                    b.Navigation("Table");
 
                     b.Navigation("Tariff");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Review", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Coworking.Api.Domain.CoworkingEvent", "Event")
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Coworking.Api.Domain.Space", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Coworking.Api.Domain.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("Event");
+
+                    b.Navigation("Room");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.RoomTable", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.Space", "Room")
+                        .WithMany("Tables")
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.Space", b =>
+                {
+                    b.HasOne("Coworking.Api.Domain.RoomType", "RoomType")
+                        .WithMany("Rooms")
+                        .HasForeignKey("RoomTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("RoomType");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -490,14 +938,46 @@ namespace Coworking.Api.Infrastructure.Migrations
                     b.Navigation("Slots");
                 });
 
+            modelBuilder.Entity("Coworking.Api.Domain.CoworkingEvent", b =>
+                {
+                    b.Navigation("Registrations");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.EventType", b =>
+                {
+                    b.Navigation("Events");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.ExtraService", b =>
+                {
+                    b.Navigation("BookingExtras");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.NotificationChannel", b =>
+                {
+                    b.Navigation("Notifications");
+                });
+
             modelBuilder.Entity("Coworking.Api.Domain.Resource", b =>
                 {
                     b.Navigation("Bookings");
                 });
 
+            modelBuilder.Entity("Coworking.Api.Domain.RoomTable", b =>
+                {
+                    b.Navigation("Resources");
+                });
+
+            modelBuilder.Entity("Coworking.Api.Domain.RoomType", b =>
+                {
+                    b.Navigation("Rooms");
+                });
+
             modelBuilder.Entity("Coworking.Api.Domain.Space", b =>
                 {
                     b.Navigation("Resources");
+
+                    b.Navigation("Tables");
                 });
 
             modelBuilder.Entity("Coworking.Api.Domain.Tariff", b =>

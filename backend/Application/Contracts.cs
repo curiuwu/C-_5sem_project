@@ -1,7 +1,7 @@
 namespace Coworking.Api.Application;
 
 public sealed record UserResponse(string Id, string Email, string DisplayName, string Role);
-public sealed record ResourceResponse(int Id, int SpaceId, string Name, string Kind, int Capacity, long HourlyRateKopecks, bool IsActive, decimal X, decimal Y, decimal Width, decimal Height, decimal Rotation);
+public sealed record ResourceResponse(int Id, int SpaceId, string Name, string Kind, int Capacity, long HourlyRateKopecks, bool IsActive, decimal X, decimal Y, decimal Width, decimal Height, decimal Rotation, int? TableId, string? TableName, int? SeatNumber);
 public sealed record SpaceResponse(int Id, string Name, string Kind, string Description, int Capacity, string[] Amenities, string ImageUrl, long MinHourlyRateKopecks, IReadOnlyList<ResourceResponse> Resources);
 public sealed record BookingResponse(int Id, int ResourceId, string ResourceName, int SpaceId, string SpaceName, DateTime StartUtc, DateTime EndUtc, long TotalKopecks, string Status, bool CanCancel);
 public sealed record PageResponse<T>(IReadOnlyList<T> Items, int Total, int Page, int PageSize);

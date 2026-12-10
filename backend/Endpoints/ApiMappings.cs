@@ -33,7 +33,7 @@ public static class ApiMappings
         {
             var currentPage = Math.Max(1, page ?? 1);
             var take = Math.Clamp(pageSize ?? 12, 1, 50);
-            IQueryable<Space> query = db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).Where(x => x.IsActive);
+            IQueryable<Space> query = db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).Include(x => x.Resources).ThenInclude(x => x.Table).Where(x => x.IsActive);
             if (!string.IsNullOrWhiteSpace(search)) query = query.Where(x => x.Name.Contains(search) || x.Description.Contains(search));
             if (kind is "OpenSpace" or "MeetingRoom") query = query.Where(x => x.Kind == kind);
             if (minCapacity is not null) query = query.Where(x => x.Capacity >= minCapacity);
@@ -46,18 +46,18 @@ public static class ApiMappings
         });
         api.MapGet("/spaces/{id:int}", async (int id, CoworkingDbContext db, CancellationToken ct) =>
         {
-            var item = await db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
+            var item = await db.Spaces.AsNoTracking().Include(x => x.Resources).ThenInclude(x => x.Tariff).Include(x => x.Resources).ThenInclude(x => x.Table).SingleOrDefaultAsync(x => x.Id == id && x.IsActive, ct);
             return item is null ? Results.NotFound() : Results.Ok(ToResponse(item));
         });
         api.MapGet("/spaces/{id:int}/map", async (int id, CoworkingDbContext db, CancellationToken ct) =>
         {
-            var resources = await db.Resources.AsNoTracking().Include(x => x.Tariff).Where(x => x.SpaceId == id && x.Space.IsActive).ToListAsync(ct);
+            var resources = await db.Resources.AsNoTracking().Include(x => x.Tariff).Include(x => x.Table).Where(x => x.RoomId == id && x.Room.IsActive).ToListAsync(ct);
             return resources.Count == 0 ? Results.NotFound() : Results.Ok(new { viewBox = "0 0 800 480", resources = resources.Select(ToResponse) });
         });
         api.MapGet("/availability", async (int spaceId, DateTimeOffset startUtc, DateTimeOffset endUtc, CoworkingDbContext db, BookingService bookings, CancellationToken ct) =>
         {
             var interval = bookings.ValidateInterval(startUtc, endUtc);
-            var resources = await db.Resources.AsNoTracking().Where(x => x.SpaceId == spaceId).ToListAsync(ct);
+            var resources = await db.Resources.AsNoTracking().Where(x => x.RoomId == spaceId).ToListAsync(ct);
             if (resources.Count == 0) return Results.NotFound();
             var ids = resources.Where(x => x.IsActive).Select(x => x.Id).ToList();
             var occupied = await db.BookingSlots.AsNoTracking().Where(x => ids.Contains(x.ResourceId) && x.StartUtc >= interval.Start && x.StartUtc < interval.End).Select(x => x.ResourceId).Distinct().ToListAsync(ct);
@@ -73,25 +73,25 @@ public static class ApiMappings
         {
             var booking = await service.CreateAsync(UserId(user), request, ct);
             await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct);
-            await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            await db.Entry(booking.Resource).Reference(x => x.Room).LoadAsync(ct);
             return Results.Created($"/api/bookings/{booking.Id}", ToResponse(booking, service));
         }).AddEndpointFilter<AntiforgeryFilter>();
         protectedBookings.MapGet("/my", async (ClaimsPrincipal user, CoworkingDbContext db, BookingService service, int? page, int? pageSize, CancellationToken ct) =>
         {
             var currentPage = Math.Max(1, page ?? 1); var take = Math.Clamp(pageSize ?? 20, 1, 50);
-            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).Where(x => x.UserId == UserId(user)).OrderByDescending(x => x.StartUtc);
+            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Room).Where(x => x.UserId == UserId(user)).OrderByDescending(x => x.StartUtc);
             var total = await query.CountAsync(ct); var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
             return Results.Ok(new PageResponse<BookingResponse>(items.Select(x => ToResponse(x, service)).ToList(), total, currentPage, take));
         });
         protectedBookings.MapGet("/{id:int}", async (int id, ClaimsPrincipal user, CoworkingDbContext db, BookingService service, CancellationToken ct) =>
         {
-            var item = await db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).SingleOrDefaultAsync(x => x.Id == id && x.UserId == UserId(user), ct);
+            var item = await db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Room).SingleOrDefaultAsync(x => x.Id == id && x.UserId == UserId(user), ct);
             return item is null ? Results.NotFound() : Results.Ok(ToResponse(item, service));
         });
         protectedBookings.MapPost("/{id:int}/cancel", async (int id, ClaimsPrincipal user, BookingService service, CoworkingDbContext db, CancellationToken ct) =>
         {
             var booking = await service.CancelAsync(id, UserId(user), ct);
-            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Room).LoadAsync(ct);
             return Results.Ok(ToResponse(booking, service));
         }).AddEndpointFilter<AntiforgeryFilter>();
     }
@@ -149,14 +149,14 @@ public static class ApiMappings
         staff.MapGet("/bookings", async (CoworkingDbContext db, BookingService service, int? page, int? pageSize, CancellationToken ct) =>
         {
             var currentPage = Math.Max(1, page ?? 1); var take = Math.Clamp(pageSize ?? 20, 1, 50);
-            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Space).Include(x => x.User).OrderByDescending(x => x.StartUtc);
+            var query = db.Bookings.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Room).Include(x => x.User).OrderByDescending(x => x.StartUtc);
             var total = await query.CountAsync(ct); var items = await query.Skip((currentPage - 1) * take).Take(take).ToListAsync(ct);
             return Results.Ok(new PageResponse<StaffBookingResponse>(items.Select(x => ToStaffResponse(x, service)).ToList(), total, currentPage, take));
         });
         staff.MapPost("/bookings/{id:int}/cancel", async (int id, ClaimsPrincipal principal, BookingService service, CoworkingDbContext db, CancellationToken ct) =>
         {
             var booking = await service.CancelForStaffAsync(id, UserId(principal), ct);
-            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Space).LoadAsync(ct);
+            await db.Entry(booking).Reference(x => x.Resource).LoadAsync(ct); await db.Entry(booking.Resource).Reference(x => x.Room).LoadAsync(ct);
             return Results.Ok(ToResponse(booking, service));
         }).AddEndpointFilter<AntiforgeryFilter>();
 
@@ -197,9 +197,9 @@ public static class ApiMappings
     }
 
     private static SpaceResponse ToResponse(Space x) => new(x.Id, x.Name, x.Kind, x.Description, x.Capacity, JsonSerializer.Deserialize<string[]>(x.AmenitiesJson) ?? [], x.ImageUrl, x.Resources.Where(r => r.IsActive && r.Tariff is not null).Select(r => r.Tariff!.HourlyRateKopecks).DefaultIfEmpty().Min(), x.Resources.Select(ToResponse).ToList());
-    private static ResourceResponse ToResponse(Resource x) => new(x.Id, x.SpaceId, x.Name, x.Kind, x.Capacity, x.Tariff?.HourlyRateKopecks ?? 0, x.IsActive, x.X, x.Y, x.Width, x.Height, x.Rotation);
-    private static BookingResponse ToResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.Resource.Name, x.Resource.SpaceId, x.Resource.Space.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x));
-    private static StaffBookingResponse ToStaffResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.Resource.Name, x.Resource.SpaceId, x.Resource.Space.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x), x.User.DisplayName);
+    private static ResourceResponse ToResponse(Resource x) => new(x.Id, x.RoomId, x.Name, x.Kind, x.Capacity, x.Tariff?.HourlyRateKopecks ?? 0, x.IsActive, x.X, x.Y, x.Width, x.Height, x.Rotation, x.TableId, x.Table?.Name, x.SeatNumber);
+    private static BookingResponse ToResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.LegacyResourceName ?? x.Resource.Name, x.Resource.RoomId, x.Resource.Room.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x));
+    private static StaffBookingResponse ToStaffResponse(Booking x, BookingService service) => new(x.Id, x.ResourceId, x.LegacyResourceName ?? x.Resource.Name, x.Resource.RoomId, x.Resource.Room.Name, x.StartUtc, x.EndUtc, x.TotalKopecks, service.DisplayStatus(x), service.CanCancel(x), x.User.DisplayName);
     private static async Task<UserResponse> ToUser(ApplicationUser user, UserManager<ApplicationUser> users)
     {
         var role = await users.IsInRoleAsync(user, "Admin") ? "Admin" : await users.IsInRoleAsync(user, "Moderator") ? "Moderator" : "Client";

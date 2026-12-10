@@ -19,7 +19,7 @@ public sealed class BookingService(CoworkingDbContext db, TimeProvider timeProvi
     public async Task<QuoteResponse> QuoteAsync(BookingRequest request, CancellationToken ct)
     {
         var interval = ValidateInterval(request.StartUtc, request.EndUtc);
-        var resource = await db.Resources.Include(x => x.Tariff).SingleOrDefaultAsync(x => x.Id == request.ResourceId && x.IsActive && x.Space.IsActive, ct)
+        var resource = await db.Resources.Include(x => x.Tariff).SingleOrDefaultAsync(x => x.Id == request.ResourceId && x.IsActive && x.Room.IsActive, ct)
             ?? throw new BookingRuleException("Ресурс недоступен.", StatusCodes.Status404NotFound);
         return new QuoteResponse(resource.Id, interval.Start, interval.End, checked(resource.Tariff!.HourlyRateKopecks * interval.Hours));
     }
@@ -28,8 +28,8 @@ public sealed class BookingService(CoworkingDbContext db, TimeProvider timeProvi
     {
         var interval = ValidateInterval(request.StartUtc, request.EndUtc);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var resource = await db.Resources.Include(x => x.Tariff).Include(x => x.Space)
-            .SingleOrDefaultAsync(x => x.Id == request.ResourceId && x.IsActive && x.Space.IsActive, ct)
+        var resource = await db.Resources.Include(x => x.Tariff).Include(x => x.Room)
+            .SingleOrDefaultAsync(x => x.Id == request.ResourceId && x.IsActive && x.Room.IsActive, ct)
             ?? throw new BookingRuleException("Ресурс недоступен.", StatusCodes.Status404NotFound);
         var booking = new Booking { UserId = userId, ResourceId = resource.Id, StartUtc = interval.Start, EndUtc = interval.End, TotalKopecks = checked(resource.Tariff!.HourlyRateKopecks * interval.Hours) };
         db.Bookings.Add(booking);

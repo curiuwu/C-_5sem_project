@@ -6,6 +6,17 @@
 .v5-plan text { pointer-events: none; }
 .v5-plan .v5-place-unavailable { cursor: not-allowed; }
 .v5-plan .v5-place-unavailable .sub { fill: #bcbcc8; }
+.loft-table-shape { fill: #2f2f36; stroke: #5a5a66; stroke-width: 2; }
+.loft-table-name { fill: #f2f2f5; font-size: 16px; font-weight: 700; pointer-events: none; }
+.loft-seat { cursor: pointer; outline: none; }
+.loft-seat .seatC { fill: #4a4a55; stroke: #5a5a66; stroke-width: 2; transition: .15s; }
+.loft-seat:hover .seatC, .loft-seat:focus-visible .seatC { stroke: #3fd0c9; stroke-width: 3; }
+.loft-seat.on .seatC { fill: #3fd0c9; stroke: #3fd0c9; stroke-width: 3; }
+.loft-seat-number { fill: #f2f2f5; font-size: 15px; font-weight: 700; pointer-events: none; }
+.loft-seat.on .loft-seat-number { fill: #152022; }
+.loft-seat-status { fill: #9a9aa6; font-size: 11px; pointer-events: none; }
+.loft-seat.on .loft-seat-status { fill: #3fd0c9; }
+.loft-seat.v5-place-unavailable { cursor: not-allowed; }
 .v5-place-list { margin-top: 12px; }
 .v5-place-list .chips { margin-top: 12px; }
 .pk-cell small { overflow-wrap: anywhere; }

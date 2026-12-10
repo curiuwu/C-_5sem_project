@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using System.Net;
 using System.Security.Claims;
 using Coworking.Api.Application;
 using Coworking.Api.Domain;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 const string createDemoAdminOption = "--create-local-admin";
@@ -22,9 +24,18 @@ if (createDemoAdmin && !builder.Environment.IsDevelopment())
     return;
 }
 if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])) builder.WebHost.UseUrls("http://127.0.0.1:5080");
-var dataProtectionPath = Path.Combine(Path.GetTempPath(), "Coworking.Api", "data-protection-keys");
+var dataProtectionPath = builder.Configuration["DataProtection:KeyPath"] ?? Path.Combine(Path.GetTempPath(), "Coworking.Api", "data-protection-keys");
 Directory.CreateDirectory(dataProtectionPath);
 builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath));
+var knownProxy = builder.Configuration["ReverseProxy:KnownAddress"];
+if (!string.IsNullOrWhiteSpace(knownProxy) && IPAddress.TryParse(knownProxy, out var knownProxyAddress))
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        options.KnownProxies.Add(knownProxyAddress);
+    });
 builder.Services.AddDbContext<CoworkingDbContext>((services, options) =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();
@@ -103,6 +114,7 @@ app.UseExceptionHandler(exceptionApp => exceptionApp.Run(async context =>
     logger.LogError(error, "Unhandled API exception");
     await Results.Problem("Внутренняя ошибка сервера.", statusCode: 500).ExecuteAsync(context);
 }));
+if (!string.IsNullOrWhiteSpace(knownProxy)) app.UseForwardedHeaders();
 app.UseStatusCodePages();
 app.UseStaticFiles();
 app.UseRouting();
